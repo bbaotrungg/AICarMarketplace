@@ -1,0 +1,157 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"] // Cần thiết để dùng Vector
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  directUrl  = env("DIRECT_URL")
+  extensions = [pgvector(map: "vector")] // Kích hoạt extension vector
+}
+
+model User {
+  id          String             @id @default(uuid())
+  clerkUserId String             @unique
+  email       String             @unique
+  name        String?
+  imageUrl    String?
+  phone       String?
+  role        UserRole           @default(USER)
+  savedCars   UserSavedCar[]
+  testDrives  TestDriveBooking[]
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+model Car {
+  id            String    @id @default(uuid())
+  make          String    // Hãng xe
+  model         String    // Dòng xe
+  year          Int       // Năm sản xuất
+  price         Decimal   @db.Decimal(15, 2) 
+  mileage       Int       // ODO
+  color         String
+  fuelType      String
+  transmission  String
+  bodyType      String
+  seats         Int?
+  description   String
+  status        CarStatus @default(AVAILABLE)
+  featured      Boolean   @default(false)
+  
+  // --- PHẦN CẬP NHẬT MỚI ---
+  images        String[]  // Lưu đúng 7 URLs theo thứ tự quy định
+  thumbnail     String?   // AI tự động chọn ảnh đẹp nhất trong 4 ảnh ngoại thất
+  
+  // Kết quả phân tích từ AI (Hư hại, chi tiết nội thất, option xe...)
+  aiAnalysis    Json?     
+  
+  // Vector để tìm kiếm xe tương đồng về ngoại hình (CLIP Embedding)
+  // Lưu ý: Unsupported sẽ không ảnh hưởng đến việc push schema nếu đã bật extension vector
+  appearanceVector Unsupported("vector(512)")? 
+  
+  // --- KẾT THÚC PHẦN CẬP NHẬT ---
+
+  savedBy           UserSavedCar[]
+  testDriveBookings TestDriveBooking[]
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@index([make, model])
+  @@index([price])
+  @@index([year])
+  @@index([status])
+}
+
+enum CarStatus {
+  AVAILABLE
+  UNAVAILABLE
+  SOLD
+}
+
+// Single dealership configuration, if you have multiple dealerships, you can remove default values.
+model DealershipInfo {
+  id           String        @id @default(uuid())
+  name         String        @default("CAiR Motors")
+  address      String        @default("67 Car Street, Automobile, Vietnam") 
+  phone        String        @default("+(84) 666 777 67")
+  email        String        @default("contact@cair.com")
+  workingHours WorkingHour[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+// Working hours configuration
+model WorkingHour {
+  id             String       @id @default(uuid())
+  dealershipId   String
+  dealership     DealershipInfo   @relation(fields: [dealershipId], references: [id], onDelete: Cascade)
+  dayOfWeek      DayOfWeek
+  openTime       String       // Format: "HH:MM" (24-hour)
+  closeTime      String       // Format: "HH:MM" (24-hour)
+  isOpen         Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([dealershipId, dayOfWeek])
+  @@index([dealershipId])
+  @@index([dayOfWeek])
+  @@index([isOpen])
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+model UserSavedCar {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  carId     String
+  car       Car      @relation(fields: [carId], references: [id], onDelete: Cascade)
+  savedAt   DateTime @default(now())
+
+  @@unique([userId, carId])
+  @@index([userId])
+  @@index([carId])
+}
+
+model TestDriveBooking {
+  id            String        @id @default(uuid())
+  carId         String
+  car           Car           @relation(fields: [carId], references: [id])
+  userId        String
+  user          User          @relation(fields: [userId], references: [id])
+  bookingDate   DateTime      @db.Date
+  startTime     String        // Format: "HH:MM" (24-hour)
+  endTime       String        // Format: "HH:MM" (24-hour)
+  status        BookingStatus @default(PENDING)
+  notes         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([carId])
+  @@index([userId])
+  @@index([bookingDate])
+  @@index([status])
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
